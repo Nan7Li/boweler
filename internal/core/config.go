@@ -211,6 +211,12 @@ func BuildConfig(in Input) ([]byte, error) {
 	if !dev.Empty() || in.locks() {
 		mode = "rule"
 	}
+	// Blocking STUN is a rule too, so it holds in every mode: outside rule
+	// mode the list is the STUN lines and then the mode (withSTUNBlock).
+	stunOnly := o.BlockSTUN && mode != "rule"
+	if o.BlockSTUN {
+		mode = "rule"
+	}
 	cfg := map[string]any{
 		"mixed-port":          in.MixedPort,
 		"allow-lan":           in.AllowLan,
@@ -422,6 +428,9 @@ func BuildConfig(in Input) ([]byte, error) {
 	groups = append(groups, entries...)
 	groups = append(groups, withNodes(map[string]any{"name": ProbeGroup, "type": "select"}, "DIRECT"))
 	cfg["proxy-groups"] = groups
+	if o.BlockSTUN {
+		rules = withSTUNBlock(rules, stunOnly, in.Mode)
+	}
 	cfg["rules"] = rules
 	listeners := []any{map[string]any{
 		"name": "moho-probe", "type": "mixed", "listen": "127.0.0.1", "port": in.ProbePort, "proxy": ProbeGroup,
@@ -486,7 +495,11 @@ func BuildConfig(in Input) ([]byte, error) {
 		}
 		if o.DNSMode == "fake-ip" {
 			dns["fake-ip-range"] = o.FakeIPRange
-			dns["fake-ip-filter"] = devnet.Merge(o.FakeIPFilter, dev.FakeIPFilter)
+			filter := o.FakeIPFilter
+			if o.BlockSTUN {
+				filter = withoutSTUNFilter(filter)
+			}
+			dns["fake-ip-filter"] = devnet.Merge(filter, dev.FakeIPFilter)
 		}
 		if len(o.Fallback) > 0 {
 			dns["fallback"] = o.Fallback
@@ -736,6 +749,49 @@ func templateRouting(in Input, o Options, dev devnet.Overlay, cfg map[string]any
 		return groups, slices.Concat(mine, ownRules(dev), rest, []string{"MATCH," + other}), nil
 	}
 	return groups, rulesFor(in.Mode, dev, mine, rest, match), nil
+}
+
+// stunPorts are the ports STUN servers listen on: the standard ones (RFC
+// 8489: 3478, and 5349 over TLS/DTLS) and Google's, which browsers and
+// many apps use by default.
+var stunPorts = []string{"3478", "5349", "19302-19309"}
+
+// stunDomain matches the names STUN servers go by: a label "stun",
+// "stun1", "stun2"… followed by the rest of a name, as in
+// stun.l.google.com, stun1.l.google.com, stun.cloudflare.com and
+// global.stun.twilio.com.
+const stunDomain = `^(.+\.)?stun[0-9]*\.`
+
+// stunRules are the lines that refuse STUN, ahead of every other rule. A
+// STUN server's name is refused whatever the transport; its ports only
+// for UDP, which is what WebRTC's STUN uses, so that TCP to the same
+// ports, rarely STUN, still goes by the rules.
+func stunRules() []string {
+	rules := []string{"DOMAIN-REGEX," + stunDomain + ",REJECT"}
+	for _, port := range stunPorts {
+		rules = append(rules, "AND,((NETWORK,UDP),(DST-PORT,"+port+")),REJECT")
+	}
+	return rules
+}
+
+// withSTUNBlock is rules with stunRules ahead of them. With only, the
+// core runs in rule mode for the STUN lines' sake alone, and the mode the
+// user chose (global or direct) follows them as the last line, which is
+// what the core would have done with the whole list in that mode.
+func withSTUNBlock(rules []string, only bool, mode string) []string {
+	if only {
+		rules = []string{"MATCH," + modeTarget(mode)}
+	}
+	return slices.Concat(stunRules(), rules)
+}
+
+// withoutSTUNFilter is the fake-ip filter without the default entry that
+// keeps STUN servers' names out of fake-ip. With that entry their real
+// addresses come back, and a connection to one reaches the core as an
+// address alone, which the name rule can't match; without it the core
+// knows the name and refuses it.
+func withoutSTUNFilter(filter []string) []string {
+	return slices.DeleteFunc(slices.Clone(filter), func(f string) bool { return f == "+.stun.*.*" })
 }
 
 // modeTarget is where a mode other than rule sends everything.

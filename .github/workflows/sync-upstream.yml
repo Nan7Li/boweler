@@ -1,0 +1,45 @@
+# Keeps this fork's main up to date with the original 21stware/bowel:
+# every day, and by hand from the Actions tab (Run workflow), it merges
+# upstream's main into main, keeping this fork's own changes. When the two
+# conflict it pushes nothing and the run fails, so that GitHub emails you;
+# then merge by hand (Sync fork on the repo's page shows the conflict).
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "17 19 * * *" # 03:17 Asia/Taipei
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'Nan7Li/boweler'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge 21stware/bowel main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags https://github.com/21stware/bowel.git main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "Already up to date with upstream."
+            exit 0
+          fi
+          if ! git merge --no-edit -m "Merge upstream 21stware/bowel main" FETCH_HEAD; then
+            echo "::error::Upstream conflicts with this fork's changes:"
+            git diff --name-only --diff-filter=U
+            git merge --abort
+            exit 1
+          fi
+          git push origin HEAD:main

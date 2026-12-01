@@ -2443,23 +2443,57 @@ func (u *UI) takeoverExpanded(c *ui.Context, p *pal) {
 // stunSection is the switch that blocks STUN (core.Options.BlockSTUN),
 // under TUN: it is TUN that brings the browsers' UDP to the core's rules,
 // so without it the switch can do nothing and is greyed out. It holds in
-// rule mode alone (core.blocksSTUN).
+// rule mode alone (core.blocksSTUN). When an imported config's own rules
+// already refuse STUN, turning it on asks first, and the config's rules
+// can be shown.
 func (u *UI) stunSection(c *ui.Context, p *pal, tun bool) {
 	blocked := u.shownSettings().BlockSTUN
+	var theirs []string
+	full := false
+	if im := u.snap.Imported; im != nil {
+		theirs, full = im.STUNRules, im.BlocksSTUN
+	}
+	// A config with its own STUN rules shows the switch on and greyed: the
+	// config does it. When its rules fall short of bowel's, the extra mode
+	// adds bowel's lines on top (the same setting as the switch).
+	has := len(theirs) > 0
+	extra := has && !full
 	section(c, p, i18n.T("禁用 STUN", "Block STUN"), i18n.T("拦下网页用来探测出口地址的 STUN 请求", "Blocks the STUN requests pages use to probe your exit address"), func() {
 		status := i18n.T("未使用", "Not in use")
 		switch {
 		case !tun:
 			status = i18n.T("需要 TUN", "Needs TUN")
+		case extra && blocked:
+			status = i18n.T("导入的配置 + bowel 的规则（增强模式）", "The imported config's rules plus bowel's (extra mode)")
+		case has:
+			status = i18n.T("导入的配置已自带", "The imported config has it")
 		case blocked:
 			status = i18n.T("生效中（仅规则模式）", "Active (rule mode only)")
 		}
 		kv(c, p, [][2]string{{i18n.T("状态", "Status"), status},
-			{i18n.T("作用", "What it does"), i18n.T("规则模式下拦截常见的 STUN 域名和 UDP 端口，局域网和 tailnet 里的不拦。自建在 443 等端口的 STUN 和走 TCP/TLS 的 TURN 拦不到。需要 STUN 的视频和语音通话可能连不上或改走中继；本机当网关时只拦本机自己的流量",
-				"In rule mode, blocks the common STUN names and UDP ports, except on the LAN and the tailnet. STUN on port 443 and the like, and TURN over TCP/TLS, get through. Calls that need STUN may fail or go through a relay; as a gateway, only this machine's own traffic is blocked")}})
+			{i18n.T("作用", "What it does"), i18n.T("拦常见的 STUN 域名和 UDP 端口，局域网和 tailnet 除外。443 端口的 STUN 和 TCP 的 TURN 拦不到，部分通话会改走中继；当网关时只拦本机",
+				"Blocks the common STUN names and UDP ports, except on the LAN and the tailnet. STUN on port 443 and TURN over TCP get through; some calls go through a relay. As a gateway, only this machine is covered")}})
+		if has {
+			ui.Column(c).Margin(5, 0, 0, 0).Gap(3).Children(func() {
+				ui.Text(c, i18n.T("导入的配置里拦截 STUN 的规则：", "The imported config's rules that block STUN:")).FontSize(12).TextColor(p.ink)
+				for _, r := range theirs {
+					ui.Text(c, r).FontSize(11.5).TextColor(p.mute)
+				}
+				if extra {
+					ui.Text(c, i18n.T("这些规则不全，增强模式会再加上 bowel 的规则", "These rules aren't complete; extra mode adds bowel's")).FontSize(11.5).TextColor(p.mute)
+					ui.Row(c).Gap(10).Margin(4, 0, 0, 0).Children(func() {
+						on := blocked
+						if toggle(c.Key("stun-extra"), p, &on).Disabled(!tun).Label(i18n.T("增强模式", "Extra mode")).Changed() {
+							u.setOpt(func(s *settings.Settings) { s.BlockSTUN = on })
+						}
+						ui.Text(c, i18n.T("增强模式", "Extra mode")).FontSize(12).TextColor(p.ink)
+					})
+				}
+			})
+		}
 	}, func() {
-		on := blocked
-		if toggle(c.Key("stun"), p, &on).Disabled(!tun).Label(i18n.T("禁用 STUN", "Block STUN")).Changed() {
+		on := blocked || has
+		if toggle(c.Key("stun"), p, &on).Disabled(!tun || has).Label(i18n.T("禁用 STUN", "Block STUN")).Changed() {
 			u.setOpt(func(s *settings.Settings) { s.BlockSTUN = on })
 		}
 	})

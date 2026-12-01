@@ -154,7 +154,7 @@ func (a *App) importedView(s settings.Settings, im *core.Imported, px map[string
 	if im == nil {
 		return nil
 	}
-	v := &ImportedView{Provider: s.ImportedRouting, Name: a.providerTitle(s.ImportedRouting), Rules: len(im.Rules), PausedRules: len(s.Rules), PausedSets: len(a.ruleSetRefs(s)), Groups: []GroupView{}, Unused: im.Unused}
+	v := &ImportedView{Provider: s.ImportedRouting, Name: a.providerTitle(s.ImportedRouting), Rules: len(im.Rules), PausedRules: len(s.Rules), PausedSets: len(a.ruleSetRefs(s)), Groups: []GroupView{}, Unused: im.Unused, BlocksSTUN: im.BlocksSTUN(), STUNRules: im.STUNRules()}
 	opts := s.Options.Clone()
 	if v.DNSFill = im.DNS.Apply(&opts); len(v.DNSFill) > 0 {
 		v.DNSSkipped = im.DNS.Skipped

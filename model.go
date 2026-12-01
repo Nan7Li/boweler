@@ -486,6 +486,12 @@ type ImportedView struct {
 	// entries of them that would be left out.
 	DNSFill    []string `json:"dnsFill,omitempty"`
 	DNSSkipped []string `json:"dnsSkipped,omitempty"`
+	// BlocksSTUN says the config's own rules already refuse STUN
+	// (core.Imported.BlocksSTUN): the Block STUN switch adds nothing.
+	BlocksSTUN bool `json:"blocksStun,omitempty"`
+	// STUNRules are the config's rules that refuse STUN, to be shown on
+	// asking (core.Imported.STUNRules).
+	STUNRules []string `json:"stunRules,omitempty"`
 }
 
 // GroupView is one group of an imported config.

@@ -187,3 +187,56 @@ func TestBlockSTUNWithoutFakeIP(t *testing.T) {
 		}
 	}
 }
+
+// TestImportedBlocksSTUN: a config whose own rules refuse every STUN port
+// and STUN servers' names has it in full; one that refuses only ports or
+// some of them, refuses TCP alone, or only after MATCH, hasn't.
+func TestImportedBlocksSTUN(t *testing.T) {
+	for _, c := range []struct {
+		rules []string
+		want  bool
+	}{
+		{[]string{"DOMAIN-KEYWORD,stun,REJECT", "AND,((NETWORK,UDP),(DST-PORT,3478/5349/19302-19309)),REJECT", "MATCH,DIRECT"}, true},
+		{[]string{"DST-PORT,3478,REJECT", "DST-PORT,5349,REJECT-DROP", "DST-PORT,19300-19310,REJECT", "DOMAIN-REGEX,^stun[0-9]*\\.,REJECT", "MATCH,PROXY"}, true},
+		{[]string{"AND,((NETWORK,UDP),(DST-PORT,3478/5349/19302-19309)),REJECT", "MATCH,DIRECT"}, false},
+		{[]string{"DST-PORT,3478,REJECT", "MATCH,PROXY"}, false},
+		{[]string{"AND,((NETWORK,TCP),(DST-PORT,3478/5349/19302)),REJECT"}, false},
+		{[]string{"DST-PORT,3478/5349/19302,DIRECT"}, false},
+		{[]string{"MATCH,DIRECT", "DST-PORT,3478/5349/19302,REJECT"}, false},
+		{[]string{"RULE-SET,stun,REJECT", "MATCH,DIRECT"}, false},
+	} {
+		if got := (&Imported{Rules: c.rules}).BlocksSTUN(); got != c.want {
+			t.Errorf("%q: %v, want %v", c.rules, got, c.want)
+		}
+	}
+}
+
+// TestBlockSTUNImportedHasIt: over an imported config that already
+// refuses STUN in full, bowel adds nothing; over one that refuses part of
+// it, the extra mode (the same setting) adds bowel's lines.
+func TestBlockSTUNImportedHasIt(t *testing.T) {
+	in := stunInput(true, "rule")
+	in.Imported = &Imported{Rules: []string{"DOMAIN-KEYWORD,stun,REJECT", "AND,((NETWORK,UDP),(DST-PORT,3478/5349/19302-19309)),REJECT", "MATCH,DIRECT"}}
+	if !in.Imported.BlocksSTUN() {
+		t.Fatal("config's own block not seen")
+	}
+	if l := stunLines(in, in.Options); len(l) != 0 {
+		t.Errorf("lines over a full block: %q", l)
+	}
+	in.Imported = &Imported{Rules: []string{"DST-PORT,3478,REJECT", "MATCH,DIRECT"}}
+	if l := stunLines(in, in.Options); len(l) == 0 {
+		t.Error("no lines in the extra mode")
+	}
+}
+
+// TestImportedSTUNRules: the rules shown are the config's own that refuse
+// STUN, by port or by name, before its MATCH.
+func TestImportedSTUNRules(t *testing.T) {
+	im := &Imported{Rules: []string{"DOMAIN-SUFFIX,example.com,PROXY", "DOMAIN-KEYWORD,stun,REJECT", "DST-PORT,3478,REJECT", "MATCH,DIRECT", "DST-PORT,5349,REJECT"}}
+	if got := im.STUNRules(); !slices.Equal(got, []string{"DOMAIN-KEYWORD,stun,REJECT", "DST-PORT,3478,REJECT"}) {
+		t.Errorf("got %q", got)
+	}
+	if im.BlocksSTUN() {
+		t.Error("partial rules count as blocking")
+	}
+}

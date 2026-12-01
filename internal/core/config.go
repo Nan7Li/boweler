@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -764,8 +765,111 @@ var lanSources = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 // page leaves by this machine's address anyway, which is what STUN would
 // find; in global mode STUN leaves by the same exit as the page. Only rule
 // mode can send the two different ways.
+//
+// An imported config that already refuses STUN in full (BlocksSTUN) gets
+// nothing added: the switch shows on and greyed. One that refuses part of
+// it gets bowel's lines on top when the user turns on the extra mode,
+// which is the same setting.
 func blocksSTUN(in Input, o Options) bool {
+	if in.Imported != nil && in.Imported.BlocksSTUN() {
+		return false
+	}
 	return o.BlockSTUN && in.Tun && in.Mode == "rule"
+}
+
+// BlocksSTUN says whether the config's own rules already refuse STUN as
+// fully as bowel's: before its MATCH, rules that reject each of the STUN
+// ports (stunPorts' first port of each), for UDP or for any network, and
+// a rule that rejects by a STUN server's name. Anything less is partial,
+// and the user may add bowel's lines on top (the extra mode). A rule set (rule-provider) can't be
+// read here, so STUN refused inside one isn't seen; nor is a config that
+// refuses some ports and not others.
+func (im *Imported) BlocksSTUN() bool {
+	_, all := im.stunRules()
+	return all
+}
+
+// STUNRules are the config's own rules that refuse STUN, by port or by a
+// name with "stun" in it, as the config writes them: what the user is
+// shown of how the config treats STUN.
+func (im *Imported) STUNRules() []string {
+	rules, _ := im.stunRules()
+	return rules
+}
+
+// stunRules are STUNRules, and whether they take every STUN port and
+// STUN servers' names.
+func (im *Imported) stunRules() ([]string, bool) {
+	want := map[int]bool{}
+	for _, p := range stunPorts {
+		first, _, _ := strings.Cut(p, "-")
+		n, _ := strconv.Atoi(first)
+		want[n] = true
+	}
+	var found []string
+	named := false
+	for _, r := range im.Rules {
+		r = strings.TrimSpace(r)
+		if strings.HasPrefix(r, "MATCH,") {
+			break
+		}
+		if !rejects(r) || strings.Contains(r, "NOT,") || strings.Contains(r, "(NETWORK,TCP)") {
+			continue
+		}
+		hit := strings.Contains(strings.ToLower(r), "stun")
+		if hit && strings.Contains(r, "DOMAIN") {
+			named = true
+		}
+		for _, m := range dstPorts.FindAllStringSubmatch(r, -1) {
+			for n := range want {
+				if portsHold(m[1], n) {
+					delete(want, n)
+					hit = true
+				}
+			}
+		}
+		if hit {
+			found = append(found, r)
+		}
+	}
+	return found, len(want) == 0 && named
+}
+
+// dstPorts finds a rule's DST-PORT values: 3478, 3478/5349, 19302-19309.
+var dstPorts = regexp.MustCompile(`DST-PORT,([0-9/-]+)`)
+
+// rejects says whether a rule's target refuses the connection.
+func rejects(r string) bool {
+	parts := strings.Split(r, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		t := strings.TrimSpace(parts[i])
+		if t == "no-resolve" || t == "src" {
+			continue
+		}
+		return t == "REJECT" || t == "REJECT-DROP"
+	}
+	return false
+}
+
+// portsHold says whether a DST-PORT value takes port n.
+func portsHold(value string, n int) bool {
+	for _, p := range strings.Split(value, "/") {
+		lo, hi, ranged := strings.Cut(p, "-")
+		a, err := strconv.Atoi(lo)
+		if err != nil {
+			continue
+		}
+		b := a
+		if ranged {
+			if b, err = strconv.Atoi(hi); err != nil {
+				continue
+			}
+		}
+		if a <= n && n <= b {
+			return true
+		}
+	}
+	return false
 }
 
 // stunLines are the lines that refuse STUN, or none when the switch is

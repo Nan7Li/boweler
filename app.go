@@ -1388,9 +1388,9 @@ func (a *App) setMode(mode string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	// With the exit lock the core stays in rule mode: the mode is in the
-	// rules (core.BuildConfig).
-	if s := a.settings.Get(); s.ImportedRouting == "" && s.Routing.AnyLocked() {
+	// With the exit lock, or with STUN blocked, the core stays in rule
+	// mode: the mode is in the rules (core.BuildConfig).
+	if s := a.settings.Get(); s.ImportedRouting == "" && s.Routing.AnyLocked() || s.BlockSTUN {
 		if err := a.applyConfig(); err != nil {
 			return err
 		}

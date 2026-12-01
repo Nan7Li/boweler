@@ -2410,7 +2410,7 @@ func (u *UI) takeoverExpanded(c *ui.Context, p *pal) {
 				u.do(func() error { return u.app.setTun(on) })
 			}
 		})
-		u.stunSection(c, p)
+		u.stunSection(c, p, t.On && t.Tun.Wanted)
 		section(c, p, i18n.T("本地端口", "Local port"), i18n.T("给手动配置的应用用", "For apps configured by hand"), func() {
 			lan := i18n.T("不允许", "Not allowed")
 			if t.Lan {
@@ -2441,21 +2441,25 @@ func (u *UI) takeoverExpanded(c *ui.Context, p *pal) {
 }
 
 // stunSection is the switch that blocks STUN (core.Options.BlockSTUN),
-// under TUN: WebRTC finds this machine's own address through STUN, and
-// it is TUN that brings the browsers' UDP to the core's rules.
-func (u *UI) stunSection(c *ui.Context, p *pal) {
+// under TUN: it is TUN that brings the browsers' UDP to the core's rules,
+// so without it the switch can do nothing and is greyed out. It holds in
+// rule mode alone (core.blocksSTUN).
+func (u *UI) stunSection(c *ui.Context, p *pal, tun bool) {
 	blocked := u.shownSettings().BlockSTUN
-	section(c, p, i18n.T("禁用 STUN", "Block STUN"), i18n.T("防止 WebRTC 泄露", "Prevents WebRTC leaks"), func() {
+	section(c, p, i18n.T("禁用 STUN", "Block STUN"), i18n.T("拦下网页用来探测出口地址的 STUN 请求", "Blocks the STUN requests pages use to probe your exit address"), func() {
 		status := i18n.T("未使用", "Not in use")
-		if blocked {
-			status = i18n.T("生效中", "Active")
+		switch {
+		case !tun:
+			status = i18n.T("需要 TUN", "Needs TUN")
+		case blocked:
+			status = i18n.T("生效中（仅规则模式）", "Active (rule mode only)")
 		}
 		kv(c, p, [][2]string{{i18n.T("状态", "Status"), status},
-			{i18n.T("作用", "What it does"), i18n.T("拒绝连接 STUN 服务器，网页和应用无法借 WebRTC 拿到真实 IP；需要 TUN 才能拦住浏览器的 UDP。视频和语音通话可能会连不上",
-				"Refuses STUN servers, so pages and apps can't learn your real IP through WebRTC; TUN is needed to catch browsers' UDP. Video and voice calls may fail to connect")}})
+			{i18n.T("作用", "What it does"), i18n.T("规则模式下拦截常见的 STUN 域名和 UDP 端口，局域网和 tailnet 里的不拦。自建在 443 等端口的 STUN 和走 TCP/TLS 的 TURN 拦不到。需要 STUN 的视频和语音通话可能连不上或改走中继；本机当网关时只拦本机自己的流量",
+				"In rule mode, blocks the common STUN names and UDP ports, except on the LAN and the tailnet. STUN on port 443 and the like, and TURN over TCP/TLS, get through. Calls that need STUN may fail or go through a relay; as a gateway, only this machine's own traffic is blocked")}})
 	}, func() {
 		on := blocked
-		if toggle(c.Key("stun"), p, &on).Label(i18n.T("禁用 STUN", "Block STUN")).Changed() {
+		if toggle(c.Key("stun"), p, &on).Disabled(!tun).Label(i18n.T("禁用 STUN", "Block STUN")).Changed() {
 			u.setOpt(func(s *settings.Settings) { s.BlockSTUN = on })
 		}
 	})

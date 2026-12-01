@@ -89,7 +89,7 @@ func TestStunCard(t *testing.T) {
 	i18n.Set("zh-CN")
 	for _, on := range []bool{false, true} {
 		tt := tunCard(t, func(s *settings.Settings) { s.BlockSTUN = on })
-		for _, text := range []string{"禁用 STUN", "防止 WebRTC 泄露"} {
+		for _, text := range []string{"禁用 STUN", "拦下网页用来探测出口地址的 STUN 请求"} {
 			if !tt.HasText(text) {
 				t.Errorf("on=%v: no %q: %q", on, text, tt.Texts())
 			}

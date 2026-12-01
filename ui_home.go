@@ -2471,8 +2471,8 @@ func (u *UI) stunSection(c *ui.Context, p *pal, tun bool) {
 			status = i18n.T("生效中（仅规则模式）", "Active (rule mode only)")
 		}
 		kv(c, p, [][2]string{{i18n.T("状态", "Status"), status},
-			{i18n.T("作用", "What it does"), i18n.T("拦常见的 STUN 域名和 UDP 端口，局域网和 tailnet 除外。443 端口的 STUN 和 TCP 的 TURN 拦不到，部分通话会改走中继；当网关时只拦本机",
-				"Blocks the common STUN names and UDP ports, except on the LAN and the tailnet. STUN on port 443 and TURN over TCP get through; some calls go through a relay. As a gateway, only this machine is covered")}})
+			{i18n.T("作用", "What it does"), i18n.T("拦常见的 STUN 域名和 UDP 端口，局域网、tailnet 除外；443 端口的 STUN 和 TCP 的 TURN 拦不到，当网关时只拦本机",
+				"Blocks the common STUN names and UDP ports, except on the LAN and tailnet. STUN on 443 and TURN over TCP get through; as a gateway, only this machine")}})
 		if has {
 			ui.Column(c).Margin(5, 0, 0, 0).Gap(3).Children(func() {
 				ui.Text(c, i18n.T("导入的配置里拦截 STUN 的规则：", "The imported config's rules that block STUN:")).FontSize(12).TextColor(p.ink)
